@@ -9,12 +9,14 @@ use App\Services\SearchService;
 class SearchController extends Controller
 {
 
-    public function search(Request $request, SearchService $service)
+public function search(Request $request, SearchService $service)
 {
+
+    // update validation set max to 4 as rule change 
     $validator = Validator::make($request->all(), [
         'checkin' => 'required|date',
         'checkout' => 'required|date|after:checkin',
-        'guests' => 'required|integer|min:1|max:3',
+        'guests' => 'required|integer|min:1|max:4',
         'meal_plan' => 'required|in:room_only,breakfast'
     ]);
 

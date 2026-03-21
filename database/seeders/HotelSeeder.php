@@ -1,98 +1,139 @@
 <?php
 
-
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Carbon\Carbon;
 use App\Models\RoomType;
+use App\Models\RatePlan;
 use App\Models\Inventory;
 use App\Models\Price;
-use App\Models\Discount;
+use App\Models\DiscountRule;
+use Carbon\Carbon;
 
 class HotelSeeder extends Seeder
 {
     public function run(): void
     {
-        // ROOM TYPES
+        // ---------------- ROOM TYPES ----------------
         $standard = RoomType::create([
             'name' => 'Standard',
-            'total_rooms' => 5,
-            'max_adults' => 3
+            'max_adults' => 3,
+            'total_rooms' => 5
         ]);
 
         $deluxe = RoomType::create([
             'name' => 'Deluxe',
-            'total_rooms' => 5,
-            'max_adults' => 3
+            'max_adults' => 4,
+            'total_rooms' => 5
         ]);
 
-        $startDate = Carbon::today();
-        $days = 60;
+        // ---------------- RATE PLANS ----------------
+        $standardEP = RatePlan::create([
+            'room_type_id' => $standard->id,
+            'code' => 'EP',
+            'name' => 'Room Only'
+        ]);
 
-        for ($i = 0; $i < $days; $i++) {
+        $standardCP = RatePlan::create([
+            'room_type_id' => $standard->id,
+            'code' => 'CP',
+            'name' => 'Breakfast Included'
+        ]);
 
-            $date = $startDate->copy()->addDays($i);
+        $deluxeCP = RatePlan::create([
+            'room_type_id' => $deluxe->id,
+            'code' => 'CP',
+            'name' => 'Breakfast Included'
+        ]);
 
-            $isWeekend = $date->isWeekend();
+        $deluxeMAP = RatePlan::create([
+            'room_type_id' => $deluxe->id,
+            'code' => 'MAP',
+            'name' => 'All Meals Included'
+        ]);
 
-            // INVENTORY LOGIC (simulate random booking pressure)
-            $standardInventory = rand(2,5);
-            $deluxeInventory = rand(1,5);
+        // ---------------- INVENTORY + PRICES ----------------
+        $start = Carbon::today();
+        $end = Carbon::today()->addDays(15);
 
-            Inventory::insert([
-                [
-                    'room_type_id' => $standard->id,
-                    'date' => $date,
-                    'available_rooms' => $standardInventory,
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ],
-                [
-                    'room_type_id' => $deluxe->id,
-                    'date' => $date,
-                    'available_rooms' => $deluxeInventory,
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]
+        for ($date = $start; $date <= $end; $date->addDay()) {
+
+            // inventory at room type level
+            Inventory::create([
+                'room_type_id' => $standard->id,
+                'date' => $date->format('Y-m-d'),
+                'available_rooms' => rand(0,5)
             ]);
 
-            // PRICING LOGIC
-            $standardBase = $isWeekend ? 2600 : 2200;
-            $deluxeBase = $isWeekend ? 3600 : 3000;
+            Inventory::create([
+                'room_type_id' => $deluxe->id,
+                'date' => $date->format('Y-m-d'),
+                'available_rooms' => rand(1,5)
+            ]);
 
+            // price at rate plan level
             Price::insert([
                 [
-                    'room_type_id' => $standard->id,
-                    'date' => $date,
-                    'room_only_price' => $standardBase,
-                    'breakfast_price' => $standardBase + 400,
+                    'rate_plan_id' => $standardEP->id,
+                    'date' => $date->format('Y-m-d'),
+                    'price' => rand(2000,2500),
                     'created_at' => now(),
-                    'updated_at' => now()
+                    'updated_at' => now(),
                 ],
                 [
-                    'room_type_id' => $deluxe->id,
-                    'date' => $date,
-                    'room_only_price' => $deluxeBase,
-                    'breakfast_price' => $deluxeBase + 500,
+                    'rate_plan_id' => $standardCP->id,
+                    'date' => $date->format('Y-m-d'),
+                    'price' => rand(2500,3000),
                     'created_at' => now(),
-                    'updated_at' => now()
+                    'updated_at' => now(),
+                ],
+                [
+                    'rate_plan_id' => $deluxeCP->id,
+                    'date' => $date->format('Y-m-d'),
+                    'price' => rand(3500,4000),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ],
+                [
+                    'rate_plan_id' => $deluxeMAP->id,
+                    'date' => $date->format('Y-m-d'),
+                    'price' => rand(4500,5000),
+                    'created_at' => now(),
+                    'updated_at' => now(),
                 ]
             ]);
         }
 
-        // DISCOUNTS
-
-        Discount::create([
-            'type' => 'long_stay',
-            'days_threshold' => 3,
-            'percentage' => 10
-        ]);
-
-        Discount::create([
-            'type' => 'last_minute',
-            'valid_before_days' => 2,
-            'percentage' => 15
+        // ---------------- DISCOUNTS ----------------
+        DiscountRule::insert([
+            [
+                'rate_plan_id' => $standardEP->id,
+                'type' => 'early_bird',
+                'percentage' => 5,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'rate_plan_id' => $standardCP->id,
+                'type' => 'early_bird',
+                'percentage' => 10,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'rate_plan_id' => $deluxeCP->id,
+                'type' => 'early_bird',
+                'percentage' => 10,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'rate_plan_id' => $deluxeMAP->id,
+                'type' => 'early_bird',
+                'percentage' => 10,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
         ]);
     }
 }

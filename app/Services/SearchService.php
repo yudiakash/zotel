@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Discount;
+use App\Models\DiscountRule;
 use App\Models\Inventory;
 use App\Models\Price;
 use App\Models\RoomType;
@@ -16,7 +17,7 @@ class SearchService
      * @return : Array
      * @param   : Array
      * */ 
-    public function search($data)
+   public function search(array $data)
     {
         $checkin = Carbon::parse($data['checkin']);
         $checkout = Carbon::parse($data['checkout']);
@@ -24,49 +25,63 @@ class SearchService
 
         $results = [];
 
-        foreach (RoomType::all() as $roomType) {
+        $roomTypes = RoomType::with('ratePlans')->get();
 
+        foreach ($roomTypes as $roomType) {
+
+            // Occupancy validation
             if ($data['guests'] > $roomType->max_adults) {
                 continue;
             }
 
-            $minInventory = $this->getMinInventory($roomType->id, $checkin, $checkout);
+            //  Inventory check 
+            $minInventory = Inventory::where('room_type_id', $roomType->id)
+                ->whereBetween('date', [$checkin, $checkout->copy()->subDay()])
+                ->min('available_rooms');
+
             $available = $minInventory > 0;
 
-        
-            $basePrice = $this->getBasePrice(
-                $roomType->id,
-                $checkin,
-                $checkout,
-                $data['meal_plan']
-            );
+            foreach ($roomType->ratePlans as $ratePlan) {
 
-    
-                    
-        $discounts = $this->getDiscountBreakdown($checkin, $nights);
+                // Price aggregation per rate plan
+                $prices = Price::where('rate_plan_id', $ratePlan->id)
+                    ->whereBetween('date', [$checkin, $checkout->copy()->subDay()])
+                    ->pluck('price');
 
-        $finalPrice = $basePrice - ($basePrice * $discounts['total'] / 100);
+                //  Missing price guard
+                if ($prices->count() != $nights) {
+                    continue;
+                }
 
+                $basePrice = $prices->sum();
 
-            $results[] = [
-            'room_type' => $roomType->name,
-            'available' => $available,
-            'rooms_left' => $minInventory ?? 0,
-            'base_price' => round($basePrice, 2),
+                //  Discount calculation
+                $discountPercent = $this->calculateDiscount(
+                    $ratePlan->id,
+                    $checkin,
+                    $nights
+                );
 
-            'discounts' => [
-                'long_stay_percent' => $discounts['long_stay'],
-                'last_minute_percent' => $discounts['last_minute'],
-                'total_discount_percent' => $discounts['total']
-            ],
+                $finalPrice = $basePrice - ($basePrice * $discountPercent / 100);
 
-            'final_price' => round($finalPrice, 2)
-        ];
-
+                $results[] = [
+                    'room_type' => $roomType->name,
+                    'rate_plan' => $ratePlan->code,
+                    'max_occupancy' => $roomType->max_adults,
+                    'available' => $available,
+                    'rooms_left' => $minInventory ?? 0,
+                    'base_price' => round($basePrice, 2),
+                    'discount_percent' => $discountPercent,
+                    'final_price' => number_format($finalPrice, 2, '.', ''),
+                ];
+            }
         }
 
-        return $results;
+        return collect($results)
+            ->sortBy('final_price')
+            ->values();
     }
+
 
     private function getMinInventory($roomTypeId, $checkin, $checkout)
     {
@@ -123,5 +138,50 @@ class SearchService
         'total' => $longStayPercent + $lastMinutePercent
     ];
 }
+
+
+ private function calculateDiscount($ratePlanId, $checkin, $nights)
+    {
+        $discount = 0;
+
+        $rules = DiscountRule::where('rate_plan_id', $ratePlanId)->get();
+
+        foreach ($rules as $rule) {
+
+            if ($rule->type === 'early_bird') {
+
+                $daysBefore = now()->diffInDays($checkin);
+
+                if ($rule->valid_before_days === null ||
+                    $daysBefore >= $rule->valid_before_days) {
+
+                    $discount += $rule->percentage;
+                }
+            }
+
+            if ($rule->type === 'long_stay') {
+
+                if ($rule->days_threshold &&
+                    $nights >= $rule->days_threshold) {
+
+                    $discount += $rule->percentage;
+                }
+            }
+
+            if ($rule->type === 'last_minute') {
+
+                $daysBefore = now()->diffInDays($checkin);
+
+                if ($rule->valid_before_days &&
+                    $daysBefore <= $rule->valid_before_days) {
+
+                    $discount += $rule->percentage;
+                }
+            }
+        }
+
+        return $discount;
+    }
+
 
 }

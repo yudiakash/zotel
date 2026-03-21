@@ -8,4 +8,12 @@ use Illuminate\Database\Eloquent\Model;
 class RoomType extends Model
 {
     use HasFactory;
+
+    public function ratePlans()
+    {
+        return $this->hasMany(RatePlan::class);
+    }
+
 }
+
+
